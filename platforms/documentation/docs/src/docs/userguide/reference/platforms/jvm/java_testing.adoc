@@ -259,17 +259,12 @@ The task succeeds when every failed test passed in a later round.
 It then logs a warning that tests failed and passed when they were retried.
 The task fails when a test still fails in the last round.
 
-Tests are retried for tasks that use JUnit 4, JUnit Platform, which includes JUnit Jupiter, JUnit Vintage and Spock, or TestNG.
+Tests are retried for all supported testing frameworks (JUnit Platform, JUnit4, TestNG).
 
-For tests that run with JUnit Jupiter or Spock 2, Gradle retries exactly the tests that failed, including a single invocation of a parameterized test and a single iteration of a Spock feature.
-Such a test is selected by its position, so the task fails when the parameters of a test are in a different order when it runs again.
+For some testing frameworks, Gradle retries exactly the tests that failed, including a single invocation of a parameterized test.
 For other tests, Gradle retries the test method, which runs all invocations of a parameterized test again.
 
-For tests that run with TestNG, Gradle also runs the test methods that the failed method depends on, and the test methods that depend on it.
 When a configuration method such as a `@BeforeClass` method fails, Gradle retries all tests of the class.
-
-Spock 1 features that are reported with a different name for each iteration, such as features with `@Unroll`, are not supported yet.
-The task fails when such a feature fails and retries are enabled.
 
 [[sec:test_retry_options]]
 === Options

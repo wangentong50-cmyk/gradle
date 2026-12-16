@@ -30,7 +30,7 @@ import org.jspecify.annotations.NullMarked;
  * Allows configuring test retry mechanics.
  * <p>
  * Every {@link Test} task has this configuration, available as {@link Test#getRetry()}.
- * Failed tests are retried for tasks that use JUnit 4 or JUnit Platform.
+ * Failed tests are retried for tasks that use JUnit 4, JUnit Platform or TestNG.
  * <p>
  * Applying the deprecated {@code org.gradle.test-retry} plugin additionally registers this configuration as the task extension named 'retry'.
  *
