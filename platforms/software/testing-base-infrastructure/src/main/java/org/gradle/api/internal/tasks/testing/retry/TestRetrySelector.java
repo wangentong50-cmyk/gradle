@@ -22,25 +22,57 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * Tells the build process how a failed test is selected when it is retried, when the test framework knows more than the name of the test.
+ * Tells the build process whether and how a failed test is selected when it is retried, when a test worker knows more than the name of the test.
  *
  * <p>Attached to the failure of a test by a test worker.
  * It is consumed by the test retry in the build process and is not a result of the test.</p>
  */
 public final class TestRetrySelector {
+
+    /**
+     * The ways a failed test is selected.
+     */
+    public enum Kind {
+        /**
+         * The failed test must not be retried.
+         */
+        NOT_RETRYABLE,
+        /**
+         * Exactly the failed test runs again, selected by its unique identifier for the test framework.
+         */
+        UNIQUE_ID,
+        /**
+         * All tests of a class run again.
+         */
+        WHOLE_CLASS,
+        /**
+         * Some methods of the class of the failed test run again.
+         */
+        METHODS
+    }
+
+    private final Kind kind;
     @Nullable
-    private final String selectorClassName;
+    private final String className;
     @Nullable
     private final String uniqueId;
     @Nullable
     private final String methodName;
     private final Set<String> relatedMethodNames;
 
-    private TestRetrySelector(@Nullable String selectorClassName, @Nullable String uniqueId, @Nullable String methodName, Set<String> relatedMethodNames) {
-        this.selectorClassName = selectorClassName;
+    private TestRetrySelector(Kind kind, @Nullable String className, @Nullable String uniqueId, @Nullable String methodName, Set<String> relatedMethodNames) {
+        this.kind = kind;
+        this.className = className;
         this.uniqueId = uniqueId;
         this.methodName = methodName;
         this.relatedMethodNames = Collections.unmodifiableSet(new LinkedHashSet<String>(relatedMethodNames));
+    }
+
+    /**
+     * The failed test must not be retried, and its failure is never resolved by a retry.
+     */
+    public static TestRetrySelector notRetryable() {
+        return new TestRetrySelector(Kind.NOT_RETRYABLE, null, null, null, Collections.<String>emptySet());
     }
 
     /**
@@ -49,14 +81,16 @@ public final class TestRetrySelector {
      * @param selectorClassName the name of the test class that is the root of the test, which is the class that a test worker processes when it runs the test
      */
     public static TestRetrySelector uniqueId(String selectorClassName, String uniqueId) {
-        return new TestRetrySelector(selectorClassName, uniqueId, null, Collections.<String>emptySet());
+        return new TestRetrySelector(Kind.UNIQUE_ID, selectorClassName, uniqueId, null, Collections.<String>emptySet());
     }
 
     /**
-     * All tests of the class of the failed test run again.
+     * All tests of a class run again.
+     *
+     * @param className the name of the class, or {@code null} for the class of the failed test
      */
-    public static TestRetrySelector wholeClass() {
-        return new TestRetrySelector(null, null, null, Collections.<String>emptySet());
+    public static TestRetrySelector wholeClass(@Nullable String className) {
+        return new TestRetrySelector(Kind.WHOLE_CLASS, className, null, null, Collections.<String>emptySet());
     }
 
     /**
@@ -66,20 +100,20 @@ public final class TestRetrySelector {
      * @param relatedMethodNames the other methods that must run together with the method, such as the test methods that it depends on
      */
     public static TestRetrySelector methods(String methodName, Set<String> relatedMethodNames) {
-        return new TestRetrySelector(null, null, methodName, relatedMethodNames);
+        return new TestRetrySelector(Kind.METHODS, null, null, methodName, relatedMethodNames);
     }
 
-    public boolean isUniqueId() {
-        return uniqueId != null;
+    public Kind getKind() {
+        return kind;
     }
 
-    public boolean isWholeClass() {
-        return uniqueId == null && methodName == null;
-    }
-
+    /**
+     * For {@link Kind#UNIQUE_ID}, the name of the test class that a test worker processes when it runs the test.
+     * For {@link Kind#WHOLE_CLASS}, the name of the class to run again, or {@code null} for the class of the failed test.
+     */
     @Nullable
-    public String getSelectorClassName() {
-        return selectorClassName;
+    public String getClassName() {
+        return className;
     }
 
     @Nullable
@@ -98,9 +132,6 @@ public final class TestRetrySelector {
 
     @Override
     public String toString() {
-        if (uniqueId != null) {
-            return "TestRetrySelector{selectorClassName=" + selectorClassName + ", uniqueId=" + uniqueId + '}';
-        }
-        return isWholeClass() ? "TestRetrySelector{wholeClass}" : "TestRetrySelector{methodName=" + methodName + ", relatedMethodNames=" + relatedMethodNames + '}';
+        return "TestRetrySelector{kind=" + kind + ", className=" + className + ", uniqueId=" + uniqueId + ", methodName=" + methodName + ", relatedMethodNames=" + relatedMethodNames + '}';
     }
 }

@@ -50,7 +50,7 @@ public class DefaultTestFailure extends TestFailure {
     }
 
     /**
-     * How the failed test is selected when it is retried, or {@code null} when it is selected by its name.
+     * Whether and how the failed test is selected when it is retried, or {@code null} when it is selected by its name.
      */
     @Nullable
     public TestRetrySelector getRetrySelector() {

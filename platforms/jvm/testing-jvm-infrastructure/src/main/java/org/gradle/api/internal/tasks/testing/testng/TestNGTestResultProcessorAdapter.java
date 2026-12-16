@@ -377,7 +377,7 @@ public class TestNGTestResultProcessorAdapter implements ISuiteListener, ITestLi
         Object parentId = classInfo == null ? null : classInfo.id;
         resultProcessor.started(test, new TestStartEvent(testResult.getStartMillis(), parentId));
         // When retried, the whole class runs again: its tests may not have run, or may have run in a state that the failed method left behind
-        TestFailure testFailure = DefaultTestFailure.withRetrySelector(TestFailure.fromTestFrameworkFailure(testResult.getThrowable()), TestRetrySelector.wholeClass());
+        TestFailure testFailure = DefaultTestFailure.withRetrySelector(TestFailure.fromTestFrameworkFailure(testResult.getThrowable()), TestRetrySelector.wholeClass(null));
         resultProcessor.failure(test.getId(), testFailure);
         resultProcessor.completed(test.getId(), new TestCompleteEvent(testResult.getEndMillis(), TestResult.ResultType.FAILURE));
     }

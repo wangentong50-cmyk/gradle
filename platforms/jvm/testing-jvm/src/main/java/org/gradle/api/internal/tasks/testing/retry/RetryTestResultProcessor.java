@@ -34,7 +34,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -53,9 +52,6 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
     )));
 
     private final TestResultProcessor delegate;
-    // Reported by the test workers, for the classes that are not retried in the default way
-    private final Set<String> nonRetryableClasses = new HashSet<>();
-    private final Set<String> classesRetriedAsWhole = new HashSet<>();
     private final int maxFailures;
     private final boolean failOnSkippedAfterRetry;
 
@@ -64,16 +60,16 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
     private boolean hasNonRetryableFailures;
 
     private final Map<Object, TestDescriptorInternal> activeDescriptorsById = new HashMap<>();
-    private final Map<Object, Object> parentIdByDescriptorId = new HashMap<>();
     private final Set<String> testClassesSeenInCurrentRound = new HashSet<>();
     private TestNames currentRoundFailedTests = new TestNames();
     private TestNames previousRoundFailedTests = new TestNames();
 
-    // Reported by the test workers with the failures, for the failed tests that the test framework can select exactly
+    // The test workers attach a selector to the failures of the tests that are not selected by their name when they are retried.
+    // For the failed tests that the test framework can select exactly:
     private Map<String, Map<String, TestRetrySelector>> currentRoundSelectors = new HashMap<>();
     private Map<String, Map<String, TestRetrySelector>> previousRoundSelectors = new HashMap<>();
 
-    // Reported by the test workers with the failures, for the failed tests that are retried by running methods that the test framework determines.
+    // For the failed tests that are retried by running methods that the test framework determines.
     // These tests are tracked by the name of their method, since the name of the test is not necessarily the same in each round.
     private Map<String, Map<String, Set<String>>> currentRoundRetryMethods = new HashMap<>();
     private Map<String, Map<String, Set<String>>> previousRoundRetryMethods = new HashMap<>();
@@ -113,9 +109,6 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
             delegate.started(descriptor, testStartEvent);
         } else if (!descriptor.getId().equals(rootTestDescriptorId)) {
             activeDescriptorsById.put(descriptor.getId(), descriptor);
-            if (testStartEvent.getParentId() != null) {
-                parentIdByDescriptorId.put(descriptor.getId(), testStartEvent.getParentId());
-            }
             String className = descriptor.getClassName();
             if (className != null && !className.isEmpty()) {
                 testClassesSeenInCurrentRound.add(className);
@@ -167,17 +160,6 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
 
     @Override
     public void published(Object testId, TestMetadataEvent event) {
-        if (event instanceof TestClassRetryEvent) {
-            // Only relevant to the retry, not a result of the test
-            TestClassRetryEvent classRetry = (TestClassRetryEvent) event;
-            if (!classRetry.isRetryable()) {
-                nonRetryableClasses.add(classRetry.getClassName());
-            }
-            if (classRetry.isRetriedAsWhole()) {
-                classesRetriedAsWhole.add(classRetry.getClassName());
-            }
-            return;
-        }
         delegate.published(testId, event);
     }
 
@@ -190,7 +172,7 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
                 TestRetrySelector retrySelector = result instanceof DefaultTestFailure ? ((DefaultTestFailure) result).getRetrySelector() : null;
                 String className = descriptor.getClassName();
                 if (className != null && !className.isEmpty()) {
-                    if (!nonRetryableClasses.contains(className)) {
+                    if (retrySelector == null || retrySelector.getKind() != TestRetrySelector.Kind.NOT_RETRYABLE) {
                         addRetry(descriptor, descriptor.getName(), retrySelector);
                     } else {
                         hasNonRetryableFailures = true;
@@ -231,14 +213,11 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
      * @param retrySelector how the test worker wants the failed test to be selected, if it said so
      */
     private void addRetry(TestDescriptorInternal descriptor, String trackedName, @Nullable TestRetrySelector retrySelector) {
-        Optional<TestDescriptorInternal> classToRetry = firstClassMatchingClassRetryFilter(descriptor);
-        TestRetrySelector retryMethods = retrySelector != null && !retrySelector.isUniqueId() ? retrySelector : null;
+        TestRetrySelector retryMethods = retrySelector != null && retrySelector.getKind() == TestRetrySelector.Kind.METHODS ? retrySelector : null;
         // A test that did not fail in this round, for example because it was skipped, is retried as in the previous round
         Set<String> previousRetryMethods = previousRoundRetryMethods.getOrDefault(descriptor.getClassName(), Collections.emptyMap()).get(trackedName);
-        if (classToRetry.isPresent()) {
-            currentRoundFailedTests.addClass(classToRetry.get().getClassName());
-        } else if (retryMethods != null && retryMethods.isWholeClass()) {
-            currentRoundFailedTests.addClass(descriptor.getClassName());
+        if (retrySelector != null && retrySelector.getKind() == TestRetrySelector.Kind.WHOLE_CLASS) {
+            currentRoundFailedTests.addClass(retrySelector.getClassName() != null ? retrySelector.getClassName() : descriptor.getClassName());
         } else if (retryMethods != null || previousRetryMethods != null) {
             String methodName = retryMethods != null ? retryMethods.getMethodName() : trackedName;
             Set<String> methods = new LinkedHashSet<>();
@@ -250,7 +229,7 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
                 .addAll(methods);
         } else {
             currentRoundFailedTests.add(descriptor.getClassName(), descriptor.getName());
-            TestRetrySelector selector = retrySelector != null && retrySelector.isUniqueId() ? retrySelector : null;
+            TestRetrySelector selector = retrySelector != null && retrySelector.getKind() == TestRetrySelector.Kind.UNIQUE_ID ? retrySelector : null;
             if (selector == null) {
                 // A test that did not fail in this round, for example because it was skipped, is selected as in the previous round
                 selector = previousRoundSelectors.getOrDefault(descriptor.getClassName(), Collections.emptyMap()).get(descriptor.getName());
@@ -259,26 +238,6 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
                 currentRoundSelectors.computeIfAbsent(descriptor.getClassName(), ignored -> new HashMap<>()).put(descriptor.getName(), selector);
             }
         }
-    }
-
-    private Optional<TestDescriptorInternal> firstClassMatchingClassRetryFilter(TestDescriptorInternal descriptor) {
-        Object parentId = parentIdByDescriptorId.get(descriptor.getId());
-        if (parentId == null) {
-            return Optional.empty();
-        }
-        TestDescriptorInternal parentDescriptor = activeDescriptorsById.get(parentId);
-        if (parentDescriptor == null) {
-            return Optional.empty();
-        }
-        Optional<TestDescriptorInternal> parentClassToRetryEntirely = firstClassMatchingClassRetryFilter(parentDescriptor);
-        if (parentClassToRetryEntirely.isPresent()) {
-            return parentClassToRetryEntirely;
-        }
-        String className = descriptor.getClassName();
-        if (className != null && !className.isEmpty() && classesRetriedAsWhole.contains(className)) {
-            return Optional.of(descriptor);
-        }
-        return Optional.empty();
     }
 
     /**
@@ -339,7 +298,7 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
                     } else if (selector != null) {
                         // The test worker selects the test, or the whole class when the test cannot be selected exactly
                         filter.includeTestsMatching(className);
-                        filter.includeTestsMatching(selector.getSelectorClassName());
+                        filter.includeTestsMatching(selector.getClassName());
                     } else {
                         // strips trailing "(params)" and "[index]" suffixes so parameterized and dynamic tests are selected by method
                         filter.includeTest(className, PARAMETERIZED_SUFFIX_PATTERN.matcher(name).replaceAll(""));
@@ -369,7 +328,7 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
             for (String name : entry.getValue()) {
                 TestRetrySelector selector = selectors.get(name);
                 if (selector != null) {
-                    uniqueIdsBySelectorClassName.computeIfAbsent(selector.getSelectorClassName(), ignored -> new HashSet<>()).add(selector.getUniqueId());
+                    uniqueIdsBySelectorClassName.computeIfAbsent(selector.getClassName(), ignored -> new HashSet<>()).add(selector.getUniqueId());
                 }
             }
         }
@@ -402,6 +361,5 @@ public final class RetryTestResultProcessor implements TestResultProcessor {
         this.previousRoundRetryMethods = currentRoundRetryMethods;
         this.currentRoundRetryMethods = new HashMap<>();
         this.activeDescriptorsById.clear();
-        this.parentIdByDescriptorId.clear();
     }
 }
