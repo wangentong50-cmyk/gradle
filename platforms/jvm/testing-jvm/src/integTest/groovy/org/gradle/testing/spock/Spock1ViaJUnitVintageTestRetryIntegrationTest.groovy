@@ -24,8 +24,13 @@ import static org.gradle.testing.fixture.JUnitCoverage.LATEST_JUNIT5_VERSION
 class Spock1ViaJUnitVintageTestRetryIntegrationTest extends AbstractSpock1TestRetryIntegrationTest {
 
     @Override
-    boolean isRetriesUnrolledMethodsWhenAnotherMethodMatchesTheirTemplate() {
-        true
+    boolean isRunsTestsRenamedByExtension() {
+        false
+    }
+
+    @Override
+    boolean isRunsSpecificationsWithOnlyTestsInheritedFromLibrary() {
+        false
     }
 
     @Override

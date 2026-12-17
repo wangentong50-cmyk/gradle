@@ -37,6 +37,27 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
     abstract String getBuildConfiguration()
 
     /**
+     * The build script of a library that contains a specification that the tests inherit from.
+     */
+    abstract String getLibraryBuildConfiguration()
+
+    /**
+     * Whether the tests of a specification run when an extension gives each of them a name of its own.
+     * The JUnit Vintage engine does not run such a Spock 1 specification, whether its tests are retried or not.
+     */
+    boolean isRunsTestsRenamedByExtension() {
+        true
+    }
+
+    /**
+     * Whether the tests of a specification run when the specification only has tests that it inherits from a library.
+     * The JUnit Vintage engine does not run such a Spock 1 specification, whether its tests are retried or not.
+     */
+    boolean isRunsSpecificationsWithOnlyTestsInheritedFromLibrary() {
+        true
+    }
+
+    /**
      * Whether a test class whose static initializer failed is retried. Not yet implemented when this is {@code false}.
      */
     boolean isRetriesFailingStaticInitializers() {
@@ -44,19 +65,18 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
     }
 
     /**
-     * Whether the iterations of an unrolled test are retried when the name of another test of the class matches the name template of the unrolled test.
-     * Not yet implemented when this is {@code false}.
+     * Whether only the failed iterations of a feature are retried, because the test framework can select them exactly.
+     * Otherwise, all tests of the class are retried when an iteration that is reported with its own name fails.
      */
-    boolean isRetriesUnrolledMethodsWhenAnotherMethodMatchesTheirTemplate() {
+    boolean isSelectsFailedIterationsExactly() {
         false
     }
 
     /**
-     * Whether only the failed iterations of a feature are retried, because the test framework can select them exactly.
-     * Otherwise, retrying features whose iterations are reported with different names is not yet implemented.
+     * How often a test ran that is in the same class as a failed iteration that is reported with its own name.
      */
-    boolean isSelectsFailedIterationsExactly() {
-        false
+    int getAttemptsOfTestsThatDidNotFail() {
+        selectsFailedIterationsExactly ? 1 : 2
     }
 
     /**
@@ -302,7 +322,6 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
         attempts("with-c") == 2
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
     def "retries the failed iterations of unrolled tests"() {
         given:
         buildFile << """
@@ -358,15 +377,14 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         failure.assertHasCause("There were failing tests")
-        attempts("passingTest") == 1
+        attempts("passingTest") == attemptsOfTestsThatDidNotFail
         ["unrolled", "named", "bracketed"].each { feature ->
-            assert attempts("${feature}-foo") == 1
+            assert attempts("${feature}-foo") == attemptsOfTestsThatDidNotFail
             assert attempts("${feature}-bar") == 2
-            assert attempts("${feature}-baz") == 1
+            assert attempts("${feature}-baz") == attemptsOfTestsThatDidNotFail
         }
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
     def "retries unrolled tests with a method call on the parameter in their name"() {
         given:
         buildFile << """
@@ -400,13 +418,12 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         failure.assertHasCause("There were failing tests")
-        attempts("passingTest") == 1
-        attempts("unrolled-foo") == 1
+        attempts("passingTest") == attemptsOfTestsThatDidNotFail
+        attempts("unrolled-foo") == attemptsOfTestsThatDidNotFail
         attempts("unrolled-bar") == 2
-        attempts("unrolled-baz") == 1
+        attempts("unrolled-baz") == attemptsOfTestsThatDidNotFail
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
     def "retries unrolled tests with reserved regex characters in their name"() {
         given:
         buildFile << """
@@ -440,13 +457,13 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         failure.assertHasCause("There were failing tests")
-        attempts("passingTest") == 1
+        attempts("passingTest") == attemptsOfTestsThatDidNotFail
         ["foo", "param_2", "param2"].each {
             assert attempts("unrolled-${it}") == 2
         }
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
+    @PendingFeatureIf({ !instance.runsTestsRenamedByExtension })
     def "retries unrolled tests with a name suffix added by an extension"() {
         given:
         buildFile << """
@@ -483,13 +500,13 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         failure.assertHasCause("There were failing tests")
-        attempts("passingTest") == 1
+        attempts("passingTest") == attemptsOfTestsThatDidNotFail
         attempts("unrolled-foo") == 2
-        attempts("unrolled-bar") == 1
+        attempts("unrolled-bar") == attemptsOfTestsThatDidNotFail
         attempts("unrolled-baz") == 2
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
+    @PendingFeatureIf({ !instance.runsTestsRenamedByExtension })
     def "retries unrolled tests of a super class with a name suffix added by an extension"() {
         given:
         buildFile << """
@@ -531,13 +548,13 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         failure.assertHasCause("There were failing tests")
-        attempts("inherited") == 1
+        attempts("inherited") == attemptsOfTestsThatDidNotFail
         attempts("unrolled-foo") == 2
-        attempts("unrolled-bar") == 1
+        attempts("unrolled-bar") == attemptsOfTestsThatDidNotFail
         attempts("unrolled-baz") == 2
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
+    @PendingFeatureIf({ !instance.runsTestsRenamedByExtension })
     def "retries a failing test of a super class with a name suffix added by an extension"() {
         given:
         buildFile << """
@@ -574,7 +591,7 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         attempts("parent") == 2
-        attempts("inherited") == 1
+        attempts("inherited") == attemptsOfTestsThatDidNotFail
     }
 
     def "retries a failing test of a super class"() {
@@ -614,7 +631,6 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
         attempts("inherited") == 1
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
     def "retries a parameterized test of a super class"() {
         given:
         buildFile << """
@@ -657,8 +673,8 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         attempts("unrolled-foo") == 2
-        attempts("passingTest") == 1
-        attempts("inherited") == 1
+        attempts("passingTest") == attemptsOfTestsThatDidNotFail
+        attempts("inherited") == attemptsOfTestsThatDidNotFail
     }
 
     def "retries failing tests of a super class of a super class"() {
@@ -707,27 +723,13 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
         attempts("c") == 1
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
+    @PendingFeatureIf({ !instance.runsSpecificationsWithOnlyTestsInheritedFromLibrary })
     def "retries a parameterized test inherited from a class on the test runtime classpath"() {
         given:
         settingsFile << """
             include 'dep'
         """
-        file("dep/build.gradle") << """
-            plugins {
-                id("groovy")
-            }
-            ${mavenCentralRepository()}
-            dependencies {
-                constraints {
-                    implementation("org.apache.groovy:groovy:${GroovySystem.version}") {
-                        because("need a version of Groovy that supports the current JDK")
-                    }
-                }
-                implementation(platform("org.spockframework:spock-bom:2.3-groovy-4.0"))
-                implementation("org.spockframework:spock-core")
-            }
-        """
+        file("dep/build.gradle") << libraryBuildConfiguration
         file("dep/src/main/groovy/acme/AbstractTest.groovy") << '''
             package acme
 
@@ -903,7 +905,6 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
         attempts("successfulTest") == 2
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
     def "retries tests with an @Unroll template different from the method name"() {
         given:
         buildFile << """
@@ -936,11 +937,10 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         attempts("unrolled-1") == 2
-        attempts("unrolled-2") == 1
-        attempts("successfulTest") == 1
+        attempts("unrolled-2") == attemptsOfTestsThatDidNotFail
+        attempts("successfulTest") == attemptsOfTestsThatDidNotFail
     }
 
-    @PendingFeatureIf({ !instance.selectsFailedIterationsExactly })
     def "retries only matching unrolled methods if other methods match the template"() {
         given:
         buildFile << """
@@ -973,12 +973,11 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
 
         then:
         attempts("unrolled-1") == 2
-        attempts("unrolled-2") == 1
-        attempts("c") == 1
+        attempts("unrolled-2") == attemptsOfTestsThatDidNotFail
+        attempts("c") == attemptsOfTestsThatDidNotFail
     }
 
-    @PendingFeatureIf({ !instance.retriesUnrolledMethodsWhenAnotherMethodMatchesTheirTemplate && !instance.selectsFailedIterationsExactly })
-    def "retries matching unrolled methods if another method matching the template failed"() {
+    def "does not retry unrolled methods if another method matching their template failed"() {
         given:
         buildFile << """
             test.retry.maxRetries = 1
@@ -1008,9 +1007,9 @@ abstract class AbstractSpockTestRetryIntegrationTest extends AbstractIntegration
         succeeds("test")
 
         then:
-        // the unrolled iterations are only retried when they cannot be told apart from the failed test
-        attempts("unrolled-1") == (selectsFailedIterationsExactly ? 1 : 2)
-        attempts("unrolled-2") == (selectsFailedIterationsExactly ? 1 : 2)
+        // the failed test is selected on its own, so the unrolled iterations that match its name do not run again
+        attempts("unrolled-1") == 1
+        attempts("unrolled-2") == 1
         attempts("c") == 2
     }
 

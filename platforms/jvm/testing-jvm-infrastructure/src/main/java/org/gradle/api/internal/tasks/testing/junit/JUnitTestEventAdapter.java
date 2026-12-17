@@ -32,6 +32,7 @@ import org.gradle.api.internal.tasks.testing.failure.mappers.AssertjMultipleAsse
 import org.gradle.api.internal.tasks.testing.failure.mappers.JUnitComparisonTestFailureMapper;
 import org.gradle.api.internal.tasks.testing.failure.mappers.OpenTestAssertionFailedMapper;
 import org.gradle.api.internal.tasks.testing.failure.mappers.OpenTestMultipleFailuresErrorMapper;
+import org.gradle.api.internal.tasks.testing.retry.TestRetrySelector;
 import org.gradle.api.internal.tasks.testing.source.DefaultClassSource;
 import org.gradle.api.internal.tasks.testing.source.DefaultMethodSource;
 import org.gradle.api.internal.tasks.testing.source.DefaultOtherSource;
@@ -53,6 +54,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -132,6 +134,8 @@ public class JUnitTestEventAdapter extends RunListener {
         }
     );
     private final Map<Description, Integer> descriptionToStartedCount = new LinkedHashMap<>();
+    // The tests that the runner did not describe before it ran them, such as the iterations of a Spock 1 feature that have their own names
+    private final Set<Object> testsUnknownToRunner = new HashSet<>();
 
     public JUnitTestEventAdapter(TestResultProcessor resultProcessor, Clock clock, IdGenerator<?> idGenerator) {
         this.resultProcessor = resultProcessor;
@@ -325,7 +329,11 @@ public class JUnitTestEventAdapter extends RunListener {
 
     @Override
     public void testStarted(Description description) {
-        TestNode node = getOrRegisterNextNode(description, RegistrationMode.TEST);
+        TestNode node = getNodeOrNext(description);
+        if (node == null) {
+            node = registerNode(description, RegistrationMode.TEST);
+            testsUnknownToRunner.add(node.descriptor.getId());
+        }
         Object parentId = startRequiredParentIfNeeded(node);
 
         startNode(node, startEvent(parentId));
@@ -338,6 +346,10 @@ public class JUnitTestEventAdapter extends RunListener {
 
     private void reportFailure(Object descriptorId, Throwable throwable) {
         TestFailure failure = FAILURE_MAPPER.createFailure(throwable, testsStarted);
+        if (testsUnknownToRunner.contains(descriptorId)) {
+            // The runner cannot be asked to run only this test, so all tests of the class run again when the test is retried
+            failure = DefaultTestFailure.withRetrySelector(failure, TestRetrySelector.wholeClass(null));
+        }
         resultProcessor.failure(descriptorId, failure);
     }
 

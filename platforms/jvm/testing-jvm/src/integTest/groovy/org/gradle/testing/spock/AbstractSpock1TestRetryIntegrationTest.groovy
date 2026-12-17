@@ -60,6 +60,24 @@ abstract class AbstractSpock1TestRetryIntegrationTest extends AbstractSpockTestR
     }
 
     @Override
+    String getLibraryBuildConfiguration() {
+        """
+            plugins {
+                id("groovy")
+            }
+
+            ${mavenCentralRepository()}
+
+            ${javaPluginToolchainVersion(11)}
+
+            dependencies {
+                implementation("org.codehaus.groovy:groovy:2.5.23")
+                implementation("org.spockframework:spock-core:1.3-groovy-2.5")
+            }
+        """
+    }
+
+    @Override
     String getContextualTestExtensionSource() {
         '''
             package acme

@@ -266,6 +266,9 @@ For other tests, Gradle retries the test method, which runs all invocations of a
 
 When a configuration method such as a `@BeforeClass` method fails, Gradle retries all tests of the class.
 
+With Spock 1, Gradle cannot select a feature whose iterations are reported with names of their own, such as a feature with `@Unroll`.
+When an iteration of such a feature fails, Gradle retries all tests of the class.
+
 [[sec:test_retry_options]]
 === Options
 

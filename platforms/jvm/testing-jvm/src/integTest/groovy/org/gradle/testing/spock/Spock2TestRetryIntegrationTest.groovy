@@ -80,6 +80,25 @@ class Spock2TestRetryIntegrationTest extends AbstractSpockTestRetryIntegrationTe
     }
 
     @Override
+    String getLibraryBuildConfiguration() {
+        """
+            plugins {
+                id("groovy")
+            }
+            ${mavenCentralRepository()}
+            dependencies {
+                constraints {
+                    implementation("org.apache.groovy:groovy:${GroovySystem.version}") {
+                        because("need a version of Groovy that supports the current JDK")
+                    }
+                }
+                implementation(platform("org.spockframework:spock-bom:2.3-groovy-4.0"))
+                implementation("org.spockframework:spock-core")
+            }
+        """
+    }
+
+    @Override
     String getContextualTestExtensionSource() {
         '''
             package acme
