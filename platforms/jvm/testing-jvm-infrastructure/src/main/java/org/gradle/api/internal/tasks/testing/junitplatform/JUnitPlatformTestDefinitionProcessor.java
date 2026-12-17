@@ -41,6 +41,7 @@ import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.engine.support.descriptor.DirectorySource;
 import org.junit.platform.engine.support.descriptor.FileSource;
+import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.LauncherSession;
@@ -55,6 +56,8 @@ import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -133,6 +136,8 @@ public final class JUnitPlatformTestDefinitionProcessor extends AbstractJUnitTes
     private static final class CollectThenExecuteTestDefinitionConsumer implements TestDefinitionConsumer<TestDefinition> {
         private final List<DiscoverySelector> selectors = new ArrayList<>();
         private final List<Path> testDefinitionDirs = new ArrayList<>();
+        // The classes whose failed tests are retried, with the unique ids of these tests
+        private final Map<Class<?>, Set<String>> retriedClasses = new LinkedHashMap<>();
 
         private final TestResultProcessor resultProcessor;
         private final BackwardsCompatibleLauncherSession launcherSession;
@@ -174,9 +179,7 @@ public final class JUnitPlatformTestDefinitionProcessor extends AbstractJUnitTes
             Set<String> retryUniqueIds = retryUniqueIdsBySelectorClassName == null ? null : retryUniqueIdsBySelectorClassName.get(klass.getName());
             if (retryUniqueIds != null) {
                 // Only the failed tests of this class are retried
-                for (String uniqueId : retryUniqueIds) {
-                    selectors.add(DiscoverySelectors.selectUniqueId(uniqueId));
-                }
+                retriedClasses.put(klass, retryUniqueIds);
                 return;
             }
             if (isExcludedAndHasNoNestedClasses(klass)) {
@@ -216,9 +219,10 @@ public final class JUnitPlatformTestDefinitionProcessor extends AbstractJUnitTes
         }
 
         private void processAllTestDefinitions() {
+            Launcher launcher = Objects.requireNonNull(launcherSession).getLauncher();
+            selectFailedTestsOfRetriedClasses(launcher);
             LauncherDiscoveryRequest discoveryRequest = createLauncherDiscoveryRequest();
             JUnitPlatformTestExecutionListener executionListener = new JUnitPlatformTestExecutionListener(resultProcessor, clock, idGenerator, testDefinitionDirs);
-            Launcher launcher = Objects.requireNonNull(launcherSession).getLauncher();
             if (spec.isDryRun()) {
                 TestPlan testPlan = launcher.discover(discoveryRequest);
                 executeDryRun(testPlan, executionListener);
@@ -226,6 +230,67 @@ public final class JUnitPlatformTestDefinitionProcessor extends AbstractJUnitTes
                 launcher.execute(discoveryRequest, executionListener);
             }
             executionListener.throwAnyFatalExceptions();
+        }
+
+        /**
+         * Selects the failed tests of the retried classes by their unique ids.
+         * Not every test engine finds a test by its unique id. All tests of a class run again when one of its failed tests is not found.
+         */
+        private void selectFailedTestsOfRetriedClasses(Launcher launcher) {
+            if (retriedClasses.isEmpty()) {
+                return;
+            }
+            List<DiscoverySelector> uniqueIdSelectors = new ArrayList<>();
+            for (Set<String> uniqueIds : retriedClasses.values()) {
+                for (String uniqueId : uniqueIds) {
+                    uniqueIdSelectors.add(DiscoverySelectors.selectUniqueId(uniqueId));
+                }
+            }
+            LauncherDiscoveryRequestBuilder requestBuilder = LauncherDiscoveryRequestBuilder.request().selectors(uniqueIdSelectors);
+            addEnginesFilter(requestBuilder);
+            TestPlan testPlan = launcher.discover(requestBuilder.build());
+            Map<String, TestIdentifier> found = new HashMap<>();
+            for (TestIdentifier root : testPlan.getRoots()) {
+                for (TestIdentifier descendant : testPlan.getDescendants(root)) {
+                    found.put(descendant.getUniqueId(), descendant);
+                }
+            }
+            for (Map.Entry<Class<?>, Set<String>> entry : retriedClasses.entrySet()) {
+                boolean allFound = true;
+                for (String uniqueId : entry.getValue()) {
+                    allFound &= isFound(uniqueId, found);
+                }
+                if (allFound) {
+                    for (String uniqueId : entry.getValue()) {
+                        selectors.add(DiscoverySelectors.selectUniqueId(uniqueId));
+                    }
+                } else {
+                    selectors.add(DiscoverySelectors.selectClass(entry.getKey()));
+                }
+            }
+        }
+
+        /**
+         * Whether the test engine found the test, or the method that registers the test when it runs,
+         * as for an invocation of a parameterized test.
+         */
+        private static boolean isFound(String uniqueId, Map<String, TestIdentifier> found) {
+            if (found.containsKey(uniqueId)) {
+                return true;
+            }
+            String ancestorId = uniqueId;
+            while (true) {
+                // The values of the segments of a unique id do not contain these characters
+                int lastSegment = ancestorId.lastIndexOf("/[");
+                if (lastSegment <= 0) {
+                    return false;
+                }
+                ancestorId = ancestorId.substring(0, lastSegment);
+                TestIdentifier ancestor = found.get(ancestorId);
+                if (ancestor != null) {
+                    return ancestor.getSource().filter(source -> source instanceof MethodSource).isPresent();
+                }
+            }
         }
 
         private Class<?> loadClass(String className) {

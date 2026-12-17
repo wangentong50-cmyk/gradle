@@ -16,7 +16,6 @@
 
 package org.gradle.testing.cucumberjvm
 
-import groovy.test.NotYetImplemented
 import org.gradle.integtests.fixtures.AbstractIntegrationSpec
 import org.gradle.testing.retry.TestAttemptsFixture
 
@@ -102,7 +101,6 @@ Feature: Retry feature
         attempts("flaky") == 2
     }
 
-    @NotYetImplemented
     def "retries scenarios independently from each other when run by a JUnit Platform suite"() {
         given:
         buildFile << """

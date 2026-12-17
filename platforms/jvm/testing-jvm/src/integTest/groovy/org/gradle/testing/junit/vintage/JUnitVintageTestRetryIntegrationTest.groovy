@@ -25,6 +25,7 @@ class JUnitVintageTestRetryIntegrationTest extends AbstractJUnit4TestRetryIntegr
 
     @Override
     boolean isRerunsAllParameterizedIterations() {
-        return true
+        // The failed invocation is selected by its unique id
+        return false
     }
 }

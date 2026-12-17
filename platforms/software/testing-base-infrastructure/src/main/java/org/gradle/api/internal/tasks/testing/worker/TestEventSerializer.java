@@ -362,7 +362,7 @@ public class TestEventSerializer {
                 case NOT_RETRYABLE:
                     return TestRetrySelector.notRetryable();
                 case UNIQUE_ID:
-                    return TestRetrySelector.uniqueId(decoder.readString(), decoder.readString());
+                    return TestRetrySelector.uniqueId(decoder.readNullableString(), decoder.readString());
                 case WHOLE_CLASS:
                     return TestRetrySelector.wholeClass(decoder.readNullableString());
                 default:
@@ -386,7 +386,7 @@ public class TestEventSerializer {
                 case NOT_RETRYABLE:
                     break;
                 case UNIQUE_ID:
-                    encoder.writeString(selector.getClassName());
+                    encoder.writeNullableString(selector.getClassName());
                     encoder.writeString(selector.getUniqueId());
                     break;
                 case WHOLE_CLASS:

@@ -80,7 +80,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -145,8 +144,6 @@ public class JUnitPlatformTestExecutionListener implements TestExecutionListener
         String lastSegmentType = getLastUniqueIdSegment(testIdentifier).getType();
         return "engine".equals(lastSegmentType);
     }
-
-    private static final Set<String> ENGINES_SELECTING_BY_UNIQUE_ID = new HashSet<>(Arrays.asList("junit-jupiter", "spock"));
 
     private static final class TestNode {
         private final TestDescriptorInternal descriptor;
@@ -318,18 +315,25 @@ public class JUnitPlatformTestExecutionListener implements TestExecutionListener
     }
 
     /**
-     * Tells the test retry how to select exactly this test.
-     * Only for the engines that are known to run exactly the selected test when a test is selected by its unique id.
-     * The failed tests of the other engines are selected by their names.
+     * Tells the test retry how to select exactly this test, by its unique id.
+     * The failure of a container gets no selector, since its tests are selected by their names.
      */
     @Nullable
     private TestRetrySelector retrySelectorFor(TestIdentifier testIdentifier) {
-        List<UniqueId.Segment> segments = getUniqueIdObject(testIdentifier).getSegments();
-        if (segments.size() < 3 || !ENGINES_SELECTING_BY_UNIQUE_ID.contains(segments.get(0).getValue())) {
+        if (!testIdentifier.isTest()) {
             return null;
         }
-        // The segment after the engine is the top-level test class, which is what a test worker processes
-        String selectorClassName = segments.get(1).getValue();
+        // The outermost test class is what a test worker processes when it runs the test.
+        // A test without such a class, for example a test that is defined by a file, cannot be selected by its unique id yet.
+        String selectorClassName = null;
+        Optional<TestIdentifier> current = Optional.of(testIdentifier);
+        while (current.isPresent()) {
+            Optional<ClassSource> classSource = getClassSource(current.get());
+            if (classSource.isPresent()) {
+                selectorClassName = classSource.get().getClassName();
+            }
+            current = getParent(current.get());
+        }
         return TestRetrySelector.uniqueId(selectorClassName, testIdentifier.getUniqueId());
     }
 

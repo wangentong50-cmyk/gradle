@@ -78,9 +78,10 @@ public final class TestRetrySelector {
     /**
      * Exactly the failed test runs again, selected by its unique identifier for the test framework.
      *
-     * @param selectorClassName the name of the test class that is the root of the test, which is the class that a test worker processes when it runs the test
+     * @param selectorClassName the name of the test class that is the root of the test, which is the class that a test worker processes when it runs the test,
+     * or {@code null} when there is no such class, in which case the test is selected by its name
      */
-    public static TestRetrySelector uniqueId(String selectorClassName, String uniqueId) {
+    public static TestRetrySelector uniqueId(@Nullable String selectorClassName, String uniqueId) {
         return new TestRetrySelector(Kind.UNIQUE_ID, selectorClassName, uniqueId, null, Collections.<String>emptySet());
     }
 
@@ -108,7 +109,7 @@ public final class TestRetrySelector {
     }
 
     /**
-     * For {@link Kind#UNIQUE_ID}, the name of the test class that a test worker processes when it runs the test.
+     * For {@link Kind#UNIQUE_ID}, the name of the test class that a test worker processes when it runs the test, or {@code null} when there is no such class.
      * For {@link Kind#WHOLE_CLASS}, the name of the class to run again, or {@code null} for the class of the failed test.
      */
     @Nullable
